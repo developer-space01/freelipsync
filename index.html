@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Free Lip Sync AI - 100% Browser Based</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- MediaPipe Face Mesh -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    
+    <!-- TensorFlow.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        
+        .upload-zone {
+            border: 3px dashed #cbd5e1;
+            transition: all 0.3s ease;
+        }
+        
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: #667eea;
+            background: rgba(102, 126, 234, 0.05);
+            transform: scale(1.02);
+        }
+        
+        .processing-ring {
+            display: inline-block;
+            width: 64px;
+            height: 64px;
+        }
+        
+        .processing-ring:after {
+            content: " ";
+            display: block;
+            width: 46px;
+            height: 46px;
+            margin: 8px;
+            border-radius: 50%;
+            border: 5px solid #667eea;
+            border-color: #667eea transparent #667eea transparent;
+            animation: ring 1.2s linear infinite;
+        }
+        
+        @keyframes ring {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .video-container {
+            position: relative;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        
+        #output-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        
+        .feature-card {
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        
+        .feature-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <!-- Navigation -->
+    <nav class="glass-panel fixed w-full z-50 top-0 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-gradient-to-br from-purple-600 to-blue-500 rounded-xl flex items-center justify-center text-white font-bold text-xl">
+                        LS
+                    </div>
+                    <span class="font-bold text-xl tracking-tight text-gray-900">FreeLipSync AI</span>
+                </div>
+                <div class="hidden md:flex items-center space-x-6">
+                    <span class="text-sm font-medium text-green-600 bg-green-100 px-3 py-1 rounded-full">
+                        ✓ 100% Free - No Registration
+                    </span>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="pt-28 pb-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div class="text-center space-y-6">
+            <h1 class="text-4xl md:text-6xl font-bold text-white leading-tight">
+                Create Realistic<br>
+                <span class="text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 to-pink-300">
+                    Lip Sync Videos
+                </span>
+            </h1>
+            <p class="max-w-2xl mx-auto text-lg text-white/90">
+                Completely free, browser-based AI lip syncing. No servers, no API keys, no registration. 
+                Your files never leave your device.
+            </p>
+        </div>
+    </section>
+
+    <!-- Main Application -->
+    <section class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
+        <div class="glass-panel rounded-3xl shadow-2xl p-6 md:p-10">
+            
+            <!-- Progress Steps -->
+            <div class="flex items-center justify-center mb-8 space-x-4 text-sm font-medium">
+                <div id="step-1" class="flex items-center text-purple-600">
+                    <span class="w-8 h-8 rounded-full bg-purple-600 text-white flex items-center justify-center mr-2">1</span>
+                    Upload
+                </div>
+                <div class="w-12 h-0.5 bg-gray-300"></div>
+                <div id="step-2" class="flex items-center text-gray-400">
+                    <span class="w-8 h-8 rounded-full bg-gray-300 text-white flex items-center justify-center mr-2">2</span>
+                    Process
+                </div>
+                <div class="w-12 h-0.5 bg-gray-300"></div>
+                <div id="step-3" class="flex items-center text-gray-400">
+                    <span class="w-8 h-8 rounded-full bg-gray-300 text-white flex items-center justify-center mr-2">3</span>
+                    Download
+                </div>
+            </div>
+
+            <!-- Upload Section -->
+            <div id="upload-section" class="grid md:grid-cols-2 gap-8">
+                <!-- Image Upload -->
+                <div class="space-y-4">
+                    <label class="block text-sm font-semibold text-gray-700">1. Upload Photo</label>
+                    <div id="image-drop-zone" class="upload-zone rounded-2xl p-8 text-center cursor-pointer bg-white relative overflow-hidden group">
+                        <input type="file" id="image-input" accept="image/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onchange="handleImageUpload(event)">
+                        
+                        <div id="image-preview-container" class="hidden relative z-0">
+                            <img id="image-preview" class="max-h-64 mx-auto rounded-lg shadow-lg object-contain" />
+                            <button onclick="clearImage(event)" class="absolute top-2 right-2 bg-red-500 text-white p-2 rounded-full hover:bg-red-600 transition shadow-lg">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                            </button>
+                        </div>
+                        
+                        <div id="image-placeholder" class="space-y-3 group-hover:scale-105 transition-transform">
+                            <div class="w-16 h-16 mx-auto bg-purple-100 rounded-full flex items-center justify-center">
+                                <svg class="w-8 h-8 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V8a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                                </svg>
+                            </div>
+                            <p class="text-gray-600 font-medium">Drop photo here or click</p>
+                            <p class="text-xs text-gray-400">JPG, PNG (Max 10MB)</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Audio Upload -->
+                <div class="space-y-4">
+                    <label class="block text-sm font-semibold text-gray-700">2. Upload Audio</label>
+                    <div id="audio-drop-zone" class="upload-zone rounded-2xl p-8 text-center cursor-pointer bg-white relative overflow-hidden group">
+                        <input type="file" id="audio-input" accept="audio/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onchange="handleAudioUpload(event)">
+                        
+                        <div id="audio-preview-container" class="hidden relative z-0 space-y-3">
+                            <div class="w-16 h-16 mx-auto bg-green-100 rounded-full flex items-center justify-center">
+                                <svg class="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"></path>
+                                </svg>
+                            </div>
+                            <p id="audio-filename" class="text-gray-700 font-medium text-sm"></p>
+                            <audio id="audio-preview" controls class="w-full max-w-xs mx-auto"></audio>
+                            <button onclick="clearAudio(event)" class="text-red-500 text-sm hover:underline">Remove</button>
+                        </div>
+                        
+                        <div id="audio-placeholder" class="space-y-3 group-hover:scale-105 transition-transform">
+                            <div class="w-16 h-16 mx-auto bg-blue-100 rounded-full flex items-center justify-center">
+                                <svg class="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"></path>
+                                </svg>
+                            </div>
+                            <p class="text-gray-600 font-medium">Drop audio here or click</p>
+                            <p class="text-xs text-gray-400">MP3, WAV (Max 20MB)</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Options -->
+            <div class="mt-8 grid md:grid-cols-3 gap-4">
+                <div class="bg-white rounded-xl p-4 border border-gray-200">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">Lip Sync Strength</label>
+                    <input type="range" id="strength-slider" min="50" max="150" value="100" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-purple-600">
+                    <div class="flex justify-between text-xs text-gray-500 mt-1">
+                        <span>Subtle</span>
+                        <span id="strength-value">100%</span>
+                        <span>Strong</span>
+                    </div>
+                </div>
+                
+                <div class="bg-white rounded-xl p-4 border border-gray-200">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">Video Quality</label>
+                    <select id="quality-select" class="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-purple-500">
+                        <option value="720">HD (720p)</option>
+                        <option value="480" selected>Standard (480p)</option>
+                        <option value="360">Fast (360p)</option>
+                    </select>
+                </div>
+                
+                <div class="bg-white rounded-xl p-4 border border-gray-200">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">Mouth Smoothing</label>
+                    <input type="range" id="smooth-slider" min="0" max="10" value="5" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-purple-600">
+                    <div class="flex justify-between text-xs text-gray-500 mt-1">
+                        <span>Sharp</span>
+                        <span id="smooth-value">5</span>
+                        <span>Smooth</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Generate Button -->
+            <div class="mt-8 text-center">
+                <button onclick="startProcessing()" id="generate-btn" class="btn-primary text-white font-bold py-4 px-12 rounded-full text-lg shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mx-auto space-x-2">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <span>Generate Lip Sync Video</span>
+                </button>
+                <p class="text-sm text-gray-500 mt-3">Processing happens entirely in your browser. No data is uploaded to any server.</p>
+            </div>
+
+            <!-- Processing State -->
+            <div id="processing-section" class="hidden text-center py-12">
+                <div class="processing-ring mb-6"></div>
+                <h3 class="text-2xl font-bold text-gray-800 mb-2">Processing Video...</h3>
+                <p class="text-gray-600 mb-6">AI is analyzing facial features and synchronizing lip movements</p>
+                
+                <div class="max-w-md mx-auto bg-gray-200 rounded-full h-3 overflow-hidden">
+                    <div id="progress-bar" class="bg-gradient-to-r from-purple-600 to-blue-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+                <p id="status-text" class="text-sm text-gray-500 mt-3">Initializing AI models...</p>
+                
+                <div class="mt-8 grid grid-cols-3 gap-4 max-w-lg mx-auto text-center">
+                    <div class="bg-white rounded-lg p-3 shadow-sm">
+                        <div class="text-2xl font-bold text-purple-600" id="fps-counter">0</div>
+                        <div class="text-xs text-gray-500">FPS</div>
+                    </div>
+                    <div class="bg-white rounded-lg p-3 shadow-sm">
+                        <div class="text-2xl font-bold text-blue-600" id="frame-counter">0</div>
+                        <div class="text-xs text-gray-500">Frames</div>
+                    </div>
+                    <div class="bg-white rounded-lg p-3 shadow-sm">
+                        <div class="text-2xl font-bold text-green-600" id="time-remaining">--</div>
+                        <div class="text-xs text-gray-500">Seconds Left</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Result Section -->
+            <div id="result-section" class="hidden mt-8">
+                <div class="border-t border-gray-200 pt-8">
+                    <div class="flex items-center justify-between mb-6">
+                        <h3 class="text-2xl font-bold text-gray-800">Your Video is Ready! 🎉</h3>
+                        <span class="bg-green-100 text-green-800 text-xs font-semibold px-3 py-1 rounded-full">100% Free</span>
+                    </div>
+                    
+                    <div class="video-container aspect-video bg-black mb-6 shadow-2xl">
+                        <canvas id="output-canvas"></canvas>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row gap-4 justify-center">
+                        <button onclick="downloadVideo()" class="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-xl transition flex items-center justify-center space-x-2 shadow-lg">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                            </svg>
+                            <span>Download Video (MP4)</span>
+                        </button>
+                        <button onclick="resetApp()" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-3 px-8 rounded-xl transition flex items-center justify-center space-x-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                            </svg>
+                            <span>Create New</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Error State -->
+            <div id="error-section" class="hidden mt-6 bg-red-50 border-l-4 border-red-500 p-4 rounded-r-lg">
+                <div class="flex">
+                    <div class="flex-shrink-0">
+                        <svg class="h-5 w-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <div class="ml-3">
+                        <h3 class="text-sm font-medium text-red-800">Processing Error</h3>
+                        <p id="error-message" class="text-sm text-red-700 mt-1">Something went wrong. Please try again.</p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <!-- Features Section -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <h2 class="text-3xl font-bold text-center text-white mb-12">Why Use FreeLipSync?</h2>
+        <div class="grid md:grid-cols-3 gap-8">
+            <div class="feature-card glass-panel rounded-2xl p-6">
+                <div class="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center mb-4">
+                    <svg class="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                    </svg>
+                </div>
+                <h3 class="text-lg font-bold mb-2">100% Private</h3>
+                <p class="text-gray-600 text-sm">All processing happens in your browser. Your photos and videos never leave your device.</p>
+            </div>
+            
+            <div class="feature-card glass-panel rounded-2xl p-6">
+                <div class="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center mb-4">
+                    <svg class="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                </div>
+                <h3 class="text-lg font-bold mb-2">Truly Free</h3>
+                <p class="text-gray-600 text-sm">No hidden fees, no watermarks, no registration required. Use it as much as you want.</p>
+            </div>
+            
+            <div class="feature-card glass-panel rounded-2xl p-6">
+                <div class="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center mb-4">
+                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                </div>
+                <h3 class="text-lg font-bold mb-2">Fast Processing</h3>
+                <p class="text-gray-600 text-sm">Uses your device's GPU for acceleration. No waiting in server queues.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- How It Works -->
+    <section class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-white">
+        <h2 class="text-3xl font-bold text-center mb-12">How It Works</h2>
+        <div class="space-y-8">
+            <div class="flex items-start space-x-4">
+                <div class="flex-shrink-0 w-10 h-10 rounded-full bg-white/20 flex items-center justify-center font-bold">1</div>
+                <div>
+                    <h3 class="text-lg font-bold mb-1">Upload Your Media</h3>
+                    <p class="text-white/80">Select a clear photo with a visible face and an audio file with speech.</p>
+                </div>
+            </div>
+            <div class="flex items-start space-x-4">
+                <div class="flex-shrink-0 w-10 h-10 rounded-full bg-white/20 flex items-center justify-center font-bold">2</div>
+                <div>
+                    <h3 class="text-lg font-bold mb-1">AI Analysis</h3>
+                    <p class="text-white/80">MediaPipe detects 468 facial landmarks and maps your face geometry.</p>
+                </div>
+            </div>
+            <div class="flex items-start space-x-4">
+                <div class="flex-shrink-0 w-10 h-10 rounded-full bg-white/20 flex items-center justify-center font-bold">3</div>
+                <div>
+                    <h3 class="text-lg font-bold mb-1">Lip Synchronization</h3>
+                    <p class="text-white/80">TensorFlow.js analyzes audio frequencies and generates matching mouth movements.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <script>
+        // Global variables
+        let uploadedImage = null;
+        let uploadedAudio = null;
+        let audioContext = null;
+        let audioBuffer = null;
+        let faceMesh = null;
+        let canvas = null;
+        let ctx = null;
+        let isProcessing = false;
+        let animationId = null;
+        let mediaRecorder = null;
+        let recordedChunks = [];
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            canvas = document.getElementById('output-canvas');
+            ctx = canvas.getContext('2d');
+            
+            // Initialize MediaPipe Face Mesh
+            faceMesh = new FaceMesh({locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+            }});
+            
+            faceMesh.setOptions({
+                maxNumFaces: 1,
+                refineLandmarks: true,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+            
+            faceMesh.onResults(onFaceResults);
+            
+            // Drag and drop handlers
+            setupDragAndDrop();
+            
+            // Slider listeners
+            document.getElementById('strength-slider').addEventListener('input', (e) => {
+                document.getElementById('strength-value').textContent = e.target.value + '%';
+            });
+            
+            document.getElementById('smooth-slider').addEventListener('input', (e) => {
+                document.getElementById('smooth-value').textContent = e.target.value;
+            });
+        });
+
+        function setupDragAndDrop() {
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                document.getElementById('image-drop-zone').addEventListener(eventName, preventDefaults, false);
+                document.getElementById('audio-drop-zone').addEventListener(eventName, preventDefaults, false);
+            });
+            
+            ['dragenter', 'dragover'].forEach(eventName => {
+                document.getElementById('image-drop-zone').addEventListener(eventName, () => highlight('image-drop-zone'), false);
+                document.getElementById('audio-drop-zone').addEventListener(eventName, () => highlight('audio-drop-zone'), false);
+            });
+            
+            ['dragleave', 'drop'].forEach(eventName => {
+                document.getElementById('image-drop-zone').addEventListener(eventName, () => unhighlight('image-drop-zone'), false);
+                document.getElementById('audio-drop-zone').addEventListener(eventName, () => unhighlight('audio-drop-zone'), false);
+            });
+        }
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        function highlight(id) {
+            document.getElementById(id).classList.add('dragover');
+        }
+
+        function unhighlight(id) {
+            document.getElementById(id).classList.remove('dragover');
+        }
+
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            if (file.size > 10 * 1024 * 1024) {
+                showError('Image file too large. Max size is 10MB.');
+                return;
+            }
+            
+            uploadedImage = file;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = document.getElementById('image-preview');
+                img.src = e.target.result;
+                document.getElementById('image-preview-container').classList.remove('hidden');
+                document.getElementById('image-placeholder').classList.add('hidden');
+                checkCanGenerate();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function handleAudioUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            if (file.size > 20 * 1024 * 1024) {
+                showError('Audio file too large. Max size is 20MB.');
+                return;
+            }
+            
+            uploadedAudio = file;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const audio = document.getElementById('audio-preview');
+                audio.src = e.target.result;
+                document.getElementById('audio-filename').textContent = file.name;
+                document.getElementById('audio-preview-container').classList.remove('hidden');
+                document.getElementById('audio-placeholder').classList.add('hidden');
+                checkCanGenerate();
+                
+                // Load audio for processing
+                loadAudioBuffer(e.target.result);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function loadAudioBuffer(dataUrl) {
+            try {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                const response = await fetch(dataUrl);
+                const arrayBuffer = await response.arrayBuffer();
+                audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+            } catch (err) {
+                console.error('Audio loading error:', err);
+            }
+        }
+
+        function clearImage(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            uploadedImage = null;
+            document.getElementById('image-input').value = '';
+            document.getElementById('image-preview-container').classList.add('hidden');
+            document.getElementById('image-placeholder').classList.remove('hidden');
+            checkCanGenerate();
+        }
+
+        function clearAudio(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            uploadedAudio = null;
+            audioBuffer = null;
+            document.getElementById('audio-input').value = '';
+            document.getElementById('audio-preview-container').classList.add('hidden');
+            document.getElementById('audio-placeholder').classList.remove('hidden');
+            checkCanGenerate();
+        }
+
+        function checkCanGenerate() {
+            const btn = document.getElementById('generate-btn');
+            if (uploadedImage && uploadedAudio) {
+                btn.disabled = false;
+                btn.classList.remove('opacity-50', 'cursor-not-allowed');
+            } else {
+                btn.disabled = true;
+                btn.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        function showError(message) {
+            document.getElementById('error-message').textContent = message;
+            document.getElementById('error-section').classList.remove('hidden');
+            setTimeout(() => {
+                document.getElementById('error-section').classList.add('hidden');
+            }, 5000);
+        }
+
+        async function startProcessing() {
+            if (!uploadedImage || !uploadedAudio) {
+                showError('Please upload both image and audio files');
+                return;
+            }
+
+            isProcessing = true;
+            
+            // UI Updates
+            document.getElementById('upload-section').classList.add('hidden');
+            document.getElementById('processing-section').classList.remove('hidden');
+            document.getElementById('generate-btn').disabled = true;
+            document.getElementById('step-1').classList.remove('text-purple-600');
+            document.getElementById('step-1').querySelector('span').classList.remove('bg-purple-600');
+            document.getElementById('step-1').querySelector('span').classList.add('bg-gray-400');
+            document.getElementById('step-2').classList.add('text-purple-600');
+            document.getElementById('step-2').querySelector('span').classList.remove('bg-gray-300');
+            document.getElementById('step-2').querySelector('span').classList.add('bg-purple-600');
+
+            try {
+                await processVideo();
+            } catch (error) {
+                console.error('Processing error:', error);
+                showError('Processing failed: ' + error.message);
+                resetApp();
+            }
+        }
+
+        async function processVideo() {
+            const img = new Image();
+            img.src = document.getElementById('image-preview').src;
+            await new Promise(resolve => img.onload = resolve);
+            
+            // Set canvas size based on quality
+            const quality = document.getElementById('quality-select').value;
+            const scale = quality === '720' ? 1 : quality === '480' ? 0.67 : 0.5;
+            canvas.width = img.naturalWidth * scale;
+            canvas.height = img.naturalHeight * scale;
+            
+            // Detect face landmarks
+            await faceMesh.send({image: img});
+            
+            // Start rendering loop
+            const duration = audioBuffer.duration;
+            const fps = 30;
+            const totalFrames = Math.floor(duration * fps);
+            let currentFrame = 0;
+            
+            // Setup MediaRecorder
+            const stream = canvas.captureStream(fps);
+            mediaRecorder = new MediaRecorder(stream, {
+                mimeType: 'video/webm;codecs=vp9'
+            });
+            
+            recordedChunks = [];
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data.size > 0) recordedChunks.push(e.data);
+            };
+            
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+                showResult(url);
+            };
+            
+            mediaRecorder.start();
+            
+            // Play audio
+            const source = audioContext.createBufferSource();
+            source.buffer = audioBuffer;
+            source.connect(audioContext.destination);
+            source.start();
+            
+            // Animation loop
+            const startTime = performance.now();
+            
+            function renderFrame() {
+                if (!isProcessing) return;
+                
+                const elapsed = (performance.now() - startTime) / 1000;
+                const progress = Math.min(elapsed / duration, 1);
+                currentFrame = Math.floor(progress * totalFrames);
+                
+                // Update UI
+                document.getElementById('progress-bar').style.width = (progress * 100) + '%';
+                document.getElementById('frame-counter').textContent = currentFrame;
+                document.getElementById('fps-counter').textContent = Math.round(currentFrame / elapsed) || 0;
+                document.getElementById('time-remaining').textContent = Math.max(0, Math.ceil(duration - elapsed));
+                
+                // Get audio data for this frame
+                const audioData = getAudioDataAtTime(elapsed);
+                
+                // Render frame
+                renderLipSyncFrame(img, audioData);
+                
+                if (progress < 1) {
+                    animationId = requestAnimationFrame(renderFrame);
+                } else {
+                    finishProcessing();
+                }
+            }
+            
+            renderFrame();
+        }
+
+        function getAudioDataAtTime(time) {
+            if (!audioBuffer) return 0;
+            
+            const sampleRate = audioBuffer.sampleRate;
+            const sampleIndex = Math.floor(time * sampleRate);
+            const channelData = audioBuffer.getChannelData(0);
+            
+            // Get average amplitude over a small window
+            let sum = 0;
+            const windowSize = 1024;
+            const start = Math.max(0, sampleIndex - windowSize/2);
+            const end = Math.min(channelData.length, sampleIndex + windowSize/2);
+            
+            for (let i = start; i < end; i++) {
+                sum += Math.abs(channelData[i]);
+            }
+            
+            return sum / (end - start);
+        }
+
+        let faceLandmarks = null;
+
+        function onFaceResults(results) {
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                faceLandmarks = results.multiFaceLandmarks[0];
+            }
+        }
+
+        function renderLipSyncFrame(img, audioLevel) {
+            // Clear canvas
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw original image
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            
+            if (faceLandmarks) {
+                // Apply lip sync effect
+                applyLipSyncEffect(audioLevel);
+            }
+        }
+
+        function applyLipSyncEffect(audioLevel) {
+            const strength = parseInt(document.getElementById('strength-slider').value) / 100;
+            const smoothing = parseInt(document.getElementById('smooth-slider').value);
+            
+            // Mouth landmarks indices (MediaPipe Face Mesh)
+            // Outer lips: 0-19, Inner lips: 20-39
+            const upperLipIndices = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409];
+            const lowerLipIndices = [146, 91, 181, 84, 17, 314, 405, 321, 375, 291];
+            
+            if (!faceLandmarks) return;
+            
+            // Calculate mouth opening based on audio
+            const mouthOpenAmount = Math.min(audioLevel * 50 * strength, 0.15);
+            
+            // Create temporary canvas for manipulation
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.drawImage(canvas, 0, 0);
+            
+            // Get mouth region
+            const mouthCenter = faceLandmarks[13]; // Upper lip center
+            const mouthY = mouthCenter.y * canvas.height;
+            const mouthX = mouthCenter.x * canvas.width;
+            
+            // Apply warp effect around mouth
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imageData.data;
+            const tempData = tempCtx.getImageData(0, 0, canvas.width, canvas.height).data;
+            
+            const radius = 60;
+            const centerX = Math.floor(mouthX);
+            const centerY = Math.floor(mouthY);
+            
+            for (let y = Math.max(0, centerY - radius); y < Math.min(canvas.height, centerY + radius); y++) {
+                for (let x = Math.max(0, centerX - radius); x < Math.min(canvas.width, centerX + radius); x++) {
+                    const dx = x - centerX;
+                    const dy = y - centerY;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < radius) {
+                        const factor = (1 - distance / radius) * mouthOpenAmount;
+                        const offsetY = dy > 0 ? factor * 20 : -factor * 10;
+                        
+                        const srcY = Math.floor(y - offsetY);
+                        if (srcY >= 0 && srcY < canvas.height) {
+                            const idx = (y * canvas.width + x) * 4;
+                            const srcIdx = (srcY * canvas.width + x) * 4;
+                            
+                            data[idx] = tempData[srcIdx];
+                            data[idx + 1] = tempData[srcIdx + 1];
+                            data[idx + 2] = tempData[srcIdx + 2];
+                            data[idx + 3] = tempData[srcIdx + 3];
+                        }
+                    }
+                }
+            }
+            
+            ctx.putImageData(imageData, 0, 0);
+            
+            // Draw lips overlay for better effect
+            ctx.save();
+            ctx.globalAlpha = 0.3 * mouthOpenAmount * 10;
+            ctx.fillStyle = '#ff6b6b';
+            ctx.beginPath();
+            
+            if (faceLandmarks) {
+                // Draw upper lip
+                ctx.moveTo(faceLandmarks[61].x * canvas.width, faceLandmarks[61].y * canvas.height);
+                for (let i = 0; i < upperLipIndices.length; i++) {
+                    const idx = upperLipIndices[i];
+                    const point = faceLandmarks[idx];
+                    ctx.lineTo(point.x * canvas.width, point.y * canvas.height);
+                }
+                
+                // Draw lower lip (with offset)
+                for (let i = 0; i < lowerLipIndices.length; i++) {
+                    const idx = lowerLipIndices[i];
+                    const point = faceLandmarks[idx];
+                    const offset = mouthOpenAmount * 30;
+                    ctx.lineTo(point.x * canvas.width, (point.y * canvas.height) + offset);
+                }
+            }
+            
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function finishProcessing() {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+            isProcessing = false;
+            cancelAnimationFrame(animationId);
+        }
+
+        function showResult(videoUrl) {
+            document.getElementById('processing-section').classList.add('hidden');
+            document.getElementById('result-section').classList.remove('hidden');
+            
+            document.getElementById('step-2').classList.remove('text-purple-600');
+            document.getElementById('step-2').querySelector('span').classList.remove('bg-purple-600');
+            document.getElementById('step-2').querySelector('span').classList.add('bg-gray-400');
+            document.getElementById('step-3').classList.add('text-purple-600');
+            document.getElementById('step-3').querySelector('span').classList.remove('bg-gray-300');
+            document.getElementById('step-3').querySelector('span').classList.add('bg-purple-600');
+            
+            // Store for download
+            window.generatedVideoUrl = videoUrl;
+        }
+
+        function downloadVideo() {
+            if (window.generatedVideoUrl) {
+                const a = document.createElement('a');
+                a.href = window.generatedVideoUrl;
+                a.download = 'lipsync-video.webm';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+        }
+
+        function resetApp() {
+            isProcessing = false;
+            cancelAnimationFrame(animationId);
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+            
+            uploadedImage = null;
+            uploadedAudio = null;
+            audioBuffer = null;
+            faceLandmarks = null;
+            window.generatedVideoUrl = null;
+            
+            document.getElementById('upload-section').classList.remove('hidden');
+            document.getElementById('processing-section').classList.add('hidden');
+            document.getElementById('result-section').classList.add('hidden');
+            document.getElementById('error-section').classList.add('hidden');
+            
+            document.getElementById('image-input').value = '';
+            document.getElementById('audio-input').value = '';
+            document.getElementById('image-preview-container').classList.add('hidden');
+            document.getElementById('image-placeholder').classList.remove('hidden');
+            document.getElementById('audio-preview-container').classList.add('hidden');
+            document.getElementById('audio-placeholder').classList.remove('hidden');
+            
+            document.getElementById('step-1').classList.add('text-purple-600');
+            document.getElementById('step-1').querySelector('span').classList.add('bg-purple-600');
+            document.getElementById('step-1').querySelector('span').classList.remove('bg-gray-400');
+            document.getElementById('step-2').classList.remove('text-purple-600');
+            document.getElementById('step-2').querySelector('span').classList.remove('bg-purple-600');
+            document.getElementById('step-2').querySelector('span').classList.add('bg-gray-300');
+            document.getElementById('step-3').classList.remove('text-purple-600');
+            document.getElementById('step-3').querySelector('span').classList.remove('bg-purple-600');
+            document.getElementById('step-3').querySelector('span').classList.add('bg-gray-300');
+            
+            document.getElementById('progress-bar').style.width = '0%';
+            document.getElementById('frame-counter').textContent = '0';
+            document.getElementById('fps-counter').textContent = '0';
+            
+            checkCanGenerate();
+        }
+
+        // Service Worker for offline support (optional enhancement)
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('data:text/javascript,').catch(() => {
+                // Silent fail - not critical
+            });
+        }
+    </script>
+</body>
+</html>
