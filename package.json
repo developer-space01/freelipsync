@@ -1,0 +1,13 @@
+{
+  "name": "freelipsync",
+  "version": "1.0.0",
+  "description": "Free browser-based lip syncing application",
+  "main": "index.html",
+  "scripts": {
+    "start": "npx serve .",
+    "build": "echo 'No build step needed'"
+  },
+  "keywords": ["lip-sync", "ai", "browser", "free"],
+  "author": "",
+  "license": "MIT"
+}
